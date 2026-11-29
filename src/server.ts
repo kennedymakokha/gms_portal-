@@ -37,7 +37,7 @@ import customerRoutes from "./routes/customerRoutes";
 import supplierRoutes from "./routes/supplierRoutes";
 import prescriptionRoutes from "./routes/prescriptionRoutes";
 import pharmacyRoutes from "./routes/pharmacyRoutes";
-
+import  mpesaRoutes from "./routes/mpesaRoutes";
 
 const dev = process.env.NODE_ENV !== 'production';
 
@@ -113,6 +113,7 @@ app.use("/api/customers", customerRoutes);
 app.use("/api/suppliers", supplierRoutes);
 app.use("/api/prescriptions", prescriptionRoutes);
 app.use("/api/pharmacies", pharmacyRoutes);
+app.use("/api/mpesa", mpesaRoutes);
 app.get("/", (req, res) => {
   res.send("WebSocket Server is running!");
   return
