@@ -171,6 +171,8 @@ const seedUsers = async () => {
 
     const roles = Object.values(UserRole);
 
+    console.log("\n========== USER SEED SUMMARY ==========");
+
     for (const role of roles) {
       const count = await User.countDocuments({
         pharmacy: pharmacyId,

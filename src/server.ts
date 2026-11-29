@@ -36,6 +36,9 @@ import purchaseRoutes from "./routes/purchaseRoutes";
 import customerRoutes from "./routes/customerRoutes";
 import supplierRoutes from "./routes/supplierRoutes";
 import prescriptionRoutes from "./routes/prescriptionRoutes";
+import pharmacyRoutes from "./routes/pharmacyRoutes";
+
+
 const dev = process.env.NODE_ENV !== 'production';
 
 const app = express();
@@ -44,6 +47,7 @@ const httpServer = createServer(app);
 const allowedOrigins = [
   "http://localhost:3000",
   "http://localhost:5173",
+  "http://localhost:5174",
   "https://pharmacy.mtandao.app",
   "https://pharmacy-web-iota.vercel.app",
   "https://smartshop-api.marapesa.com",
@@ -108,6 +112,7 @@ app.use("/api/purchases", purchaseRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/suppliers", supplierRoutes);
 app.use("/api/prescriptions", prescriptionRoutes);
+app.use("/api/pharmacies", pharmacyRoutes);
 app.get("/", (req, res) => {
   res.send("WebSocket Server is running!");
   return

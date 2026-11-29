@@ -24,7 +24,7 @@ export interface AuthRequest extends Request {
 interface JwtPayload {
   id: string;
   username?: string;
-  role: UserRole;
+  role?: UserRole;
   clinicId?: string;
   branchId?: string;
 }
@@ -57,7 +57,7 @@ export const authenticate = async (
   try {
     decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
 
-    if (!decoded.id || !decoded.role) {
+    if (!decoded.id) {
       return res.status(401).json({
         message: "Invalid authentication token",
       });
@@ -69,11 +69,13 @@ export const authenticate = async (
   }
 
   try {
-    // 3. Retrieve the actual user from MongoDB
+    // 3. Retrieve trusted user information from MongoDB
     const user = await User.findOne({
       _id: decoded.id,
       isDeleted: false,
-    }).select("_id name role pharmacy branch isDeleted status");
+    }).select(
+      "_id name username role pharmacy branch isDeleted status"
+    );
 
     if (!user) {
       return res.status(401).json({
@@ -88,14 +90,26 @@ export const authenticate = async (
       });
     }
 
-    // 5. Ensure the user belongs to a pharmacy
+    // 5. Platform administrators do not belong to a pharmacy
+    if (user.role === UserRole.platform_admin) {
+      req.user = {
+        id: user._id.toString(),
+        username: user.username,
+        role: user.role,
+        clinicId: decoded.clinicId,
+      };
+
+      return next();
+    }
+
+    // 6. All other users must belong to a pharmacy
     if (!user.pharmacy) {
       return res.status(403).json({
         message: "Your account is not assigned to a pharmacy",
       });
     }
 
-    // 6. Retrieve and verify the pharmacy
+    // 7. Retrieve and verify the assigned pharmacy
     const pharmacy = await Pharmacy.findById(user.pharmacy)
       .select("_id name isActive");
 
@@ -111,17 +125,17 @@ export const authenticate = async (
       });
     }
 
-    // 7. Attach trusted database information to request
+    // 8. Attach trusted database information to request
     req.user = {
       id: user._id.toString(),
-      username: user.name,
-      role: user.role as UserRole,
+      username: user.username,
+      role: user.role,
       pharmacyId: pharmacy._id.toString(),
       branchId: user.branch?.toString(),
       clinicId: decoded.clinicId,
     };
 
-    next();
+    return next();
   } catch (error) {
     console.error("Authentication middleware error:", error);
 
@@ -150,6 +164,27 @@ export const authorize = (roles: UserRole[]) => {
       });
     }
 
-    next();
+    return next();
   };
+};
+
+// Platform administrator authorization
+export const requirePlatformAdmin = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  if (!req.user) {
+    return res.status(401).json({
+      message: "Authentication required",
+    });
+  }
+
+  if (req.user.role !== UserRole.platform_admin) {
+    return res.status(403).json({
+      message: "Platform administrator access required",
+    });
+  }
+
+  return next();
 };

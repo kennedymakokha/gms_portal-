@@ -26,12 +26,14 @@ const generateTokens = (user: any) => {
   const accessToken = jwt.sign(
     {
       id: user._id.toString(),
+      username: user.username,
       role: user.role,
-      username: user.name,
-      pharmacyId,
-      branchId,
-      clinicId,
-      inpatient: user.branch?.inpatient,
+      ...(pharmacyId && { pharmacyId }),
+      ...(branchId && { branchId }),
+      ...(clinicId && { clinicId }),
+      ...(user.branch?.inpatient !== undefined && {
+        inpatient: user.branch.inpatient,
+      }),
     },
     JWT_SECRET,
     { expiresIn: "14d" }
@@ -40,15 +42,18 @@ const generateTokens = (user: any) => {
   const refreshToken = jwt.sign(
     {
       userId: user._id.toString(),
-      pharmacyId,
-      branchId,
-      clinicId,
+      role: user.role,
+      ...(pharmacyId && { pharmacyId }),
+      ...(branchId && { branchId }),
     },
     REFRESH_SECRET,
     { expiresIn: "7d" }
   );
 
-  return { accessToken, refreshToken };
+  return {
+    accessToken,
+    refreshToken,
+  };
 };
 
 export default generateTokens;

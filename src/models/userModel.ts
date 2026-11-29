@@ -3,6 +3,7 @@ import { Schema, model, Document, Types } from "mongoose";
 import bcrypt from "bcryptjs";
 
 export enum UserRole {
+  platform_admin = "platform_admin",
   admin = "admin",
   doctor = "doctor",
   nurse = "nurse",
@@ -44,6 +45,7 @@ const UserSchema = new Schema<IUser>(
       required: true,
       trim: true,
     },
+
     username: {
       type: String,
       required: true,
@@ -51,6 +53,7 @@ const UserSchema = new Schema<IUser>(
       trim: true,
       lowercase: true,
     },
+
     phone_number: {
       type: String,
       required: true,
@@ -160,6 +163,9 @@ UserSchema.methods.comparePassword = async function (
 ): Promise<boolean> {
   return bcrypt.compare(candidate, this.password);
 };
+
+// Unique username globally
+// A platform admin and pharmacy users must not share usernames.
 
 // Unique phone number within each active pharmacy
 UserSchema.index(

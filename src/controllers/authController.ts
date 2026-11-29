@@ -6,7 +6,8 @@ import bcrypt from "bcryptjs";
 import { serialize } from "cookie";
 import { jwtDecode } from "jwt-decode";
 import Department from '../models/deptModel';
-import User from "../models/userModel";
+// import User from "../models/userModel";
+import User, { UserRole } from "../models/userModel";
 import { AuthRequest } from "../middleware/auth";
 import { Format_phone_number } from "../utils/formatNUmber";
 import generateTokens from "../utils/generatetoken";
@@ -50,6 +51,7 @@ const escapeRegex = (value: string) =>
 // Global username login
 // ======================================================
 
+
 export const login = async (req: Request, res: Response) => {
   try {
     if (req.method !== "POST") {
@@ -72,6 +74,7 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
+    // Find user globally by username
     const userExists = await User.findOne({
       username,
       isDeleted: { $ne: true },
@@ -79,7 +82,7 @@ export const login = async (req: Request, res: Response) => {
       .select("+password")
       .populate(
         "pharmacy",
-        "name phone_number email currency timezone settings"
+        "name phone_number email currency timezone settings isActive"
       )
       .populate({
         path: "branch",
@@ -88,8 +91,9 @@ export const login = async (req: Request, res: Response) => {
           path: "pharmacy",
           select: "name phone_number email",
         },
-      })
+      });
 
+    // Validate credentials
     if (
       !userExists ||
       !(await bcrypt.compare(password, userExists.password))
@@ -100,6 +104,7 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
+    // Check account status
     if (userExists.status === "inactive") {
       return res.status(403).json({
         success: false,
@@ -107,9 +112,42 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    const { accessToken } = generateTokens(userExists);
-    const decoded = jwtDecode(accessToken);
+    // PLATFORM ADMIN LOGIN
+    // Platform admins do not need a pharmacy or branch.
+    if (userExists.role === UserRole.platform_admin) {
+      if (userExists.status !== "active") {
+        return res.status(403).json({
+          success: false,
+          message: "Platform administrator account is not active",
+        });
+      }
+    } else {
+      // PHARMACY USER LOGIN
+      // Every other user must belong to an active pharmacy.
 
+      if (!userExists.pharmacy) {
+        return res.status(403).json({
+          success: false,
+          message: "Your account is not assigned to a pharmacy",
+        });
+      }
+
+      const pharmacy = userExists.pharmacy as any;
+
+      if (!pharmacy.isActive) {
+        return res.status(403).json({
+          success: false,
+          message: "This pharmacy is currently inactive",
+        });
+      }
+    }
+
+    // Generate JWT
+    const { accessToken } = generateTokens(userExists);
+
+    const decoded = jwtDecode<{ exp?: number }>(accessToken);
+
+    // Set authentication cookie
     res.setHeader(
       "Set-Cookie",
       serialize("sessionToken", accessToken, {
@@ -121,15 +159,16 @@ export const login = async (req: Request, res: Response) => {
       })
     );
 
+    // Never expose password hash
+    const userObject = userExists.toObject();
 
-    // Never return the password hash
-    const { password: _password, ...userData } = userExists.toObject();
+    const { password: _password, ...userData } = userObject;
 
     return res.status(200).json({
       success: true,
       message: "Logged in successfully",
       token: accessToken,
-      exp: decoded?.exp,
+      exp: decoded.exp,
       user: userData,
     });
   } catch (error) {
@@ -141,6 +180,7 @@ export const login = async (req: Request, res: Response) => {
     });
   }
 };
+
 
 // ======================================================
 // REGISTER USER
