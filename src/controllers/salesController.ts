@@ -16,19 +16,31 @@ const isValidObjectId = (id: string) => Types.ObjectId.isValid(id);
 const makeReference = () =>
     `SALE-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-export const getSales = async (req: Request, res: Response) => {
+export const getSales = async (req: AuthRequest, res: Response) => {
     try {
+        const userPharmacyId = req.user?.pharmacyId;
+
+        if (!userPharmacyId || !Types.ObjectId.isValid(userPharmacyId)) {
+            return res.status(403).json({
+                success: false,
+                message: "Your account is not associated with a valid pharmacy.",
+            });
+        }
+
+        const pharmacyId = new Types.ObjectId(userPharmacyId);
+        const filter = { pharmacy: pharmacyId };
+
         const page = Math.max(1, Number(req.query.page) || 1);
         const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
         const skip = (page - 1) * limit;
 
         const [sales, total] = await Promise.all([
-            Sale.find()
+            Sale.find(filter)
                 .sort({ createdAt: -1 })
                 .skip(skip)
                 .limit(limit)
                 .populate("items.medicine", "name batch"),
-            Sale.countDocuments(),
+            Sale.countDocuments(filter),
         ]);
 
         return res.status(200).json({
@@ -50,8 +62,19 @@ export const getSales = async (req: Request, res: Response) => {
     }
 };
 
-export const getSaleById = async (req: Request, res: Response) => {
+export const getSaleById = async (req: AuthRequest, res: Response) => {
     try {
+        const userPharmacyId = req.user?.pharmacyId;
+
+        if (!userPharmacyId || !Types.ObjectId.isValid(userPharmacyId)) {
+            return res.status(403).json({
+                success: false,
+                message: "Your account is not associated with a valid pharmacy.",
+            });
+        }
+
+        const pharmacyId = new Types.ObjectId(userPharmacyId);
+
         if (!isValidObjectId(req.params.id)) {
             return res.status(400).json({
                 success: false,
@@ -59,7 +82,7 @@ export const getSaleById = async (req: Request, res: Response) => {
             });
         }
 
-        const sale = await Sale.findById(req.params.id).populate(
+        const sale = await Sale.findOne({ _id: req.params.id, pharmacy: pharmacyId }).populate(
             "items.medicine",
             "name batch"
         );
