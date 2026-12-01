@@ -5,6 +5,18 @@ import { AuthRequest } from "../middleware/auth";
 import Prescription from "../models/prescriptionModel";
 import Medicine from "../models/medicineModel";
 
+const ALLOWED_FREQUENCIES = [
+  "OD",
+  "BD",
+  "TID",
+  "TDS",
+  "QID",
+  "PRN",
+  "Mane",
+  "Nocte",
+  "STAT",
+];
+
 const getPharmacyId = (req: AuthRequest): Types.ObjectId | null => {
   const pharmacyId = req.user?.pharmacyId;
 
@@ -23,6 +35,19 @@ const generateReference = () => {
 
   return `RX-${year}${month}${day}-${Date.now().toString().slice(-6)}`;
 };
+
+const prescriptionPopulate = (pharmacyId: Types.ObjectId) => [
+  {
+    path: "medicine",
+    select: "name batch",
+    match: { pharmacy: pharmacyId },
+  },
+  {
+    path: "medicines.medicine",
+    select: "name batch",
+    match: { pharmacy: pharmacyId },
+  },
+];
 
 // GET ALL PRESCRIPTIONS
 export const getPrescriptions = async (
@@ -60,16 +85,13 @@ export const getPrescriptions = async (
         { reference: regex },
         { patient: regex },
         { medicineName: regex },
+        { "medicines.medicineName": regex },
       ];
     }
 
     const [prescriptions, total] = await Promise.all([
       Prescription.find(filter)
-        .populate({
-          path: "medicine",
-          select: "name batch",
-          match: { pharmacy: pharmacyId },
-        })
+        .populate(prescriptionPopulate(pharmacyId))
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -123,11 +145,7 @@ export const getPrescriptionById = async (
     const prescription = await Prescription.findOne({
       _id: req.params.id,
       pharmacy: pharmacyId,
-    }).populate({
-      path: "medicine",
-      select: "name batch",
-      match: { pharmacy: pharmacyId },
-    });
+    }).populate(prescriptionPopulate(pharmacyId));
 
     if (!prescription) {
       return res.status(404).json({
@@ -166,41 +184,153 @@ export const createPrescription = async (
     }
 
     const patient = String(req.body.patient || "").trim();
-    const medicineId = String(req.body.medicine || "").trim();
     const notes = String(req.body.notes || "").trim();
 
-    if (!patient || !medicineId) {
+    // Accept the new medicines array and legacy single-medicine requests.
+    const requestedMedicines = Array.isArray(req.body.medicines)
+      ? req.body.medicines
+      : req.body.medicine
+        ? [
+            {
+              medicine: req.body.medicine,
+              dose: req.body.dose,
+              frequency: req.body.frequency,
+              duration: req.body.duration,
+              quantity: req.body.quantity,
+              instructions: req.body.instructions,
+            },
+          ]
+        : [];
+
+    if (!patient || requestedMedicines.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Patient name and medicine are required",
+        message: "Patient name and at least one medicine are required",
       });
     }
 
-    if (!Types.ObjectId.isValid(medicineId)) {
+    if (requestedMedicines.length > 30) {
       return res.status(400).json({
         success: false,
-        message: "Invalid medicine ID",
+        message: "A prescription cannot contain more than 30 medicines",
       });
     }
 
-    const medicine = await Medicine.findOne({
-      _id: new Types.ObjectId(medicineId),
+    const normalizedMedicines: Array<{
+      medicineId: string;
+      dose: string;
+      frequency: string;
+      duration: string;
+      quantity: number;
+      instructions: string;
+    }> = [];
+
+    for (let index = 0; index < requestedMedicines.length; index++) {
+      const item = requestedMedicines[index];
+
+      if (!item || typeof item !== "object") {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid medicine entry at position ${index + 1}`,
+        });
+      }
+
+      const medicineId = String(item.medicine || "").trim();
+      const dose = String(item.dose || "").trim();
+      const frequency = String(item.frequency || "").trim();
+      const duration = String(item.duration || "").trim();
+      const quantity = Number(item.quantity);
+      const instructions = String(item.instructions || "").trim();
+
+      if (!Types.ObjectId.isValid(medicineId)) {
+        return res.status(400).json({
+          success: false,
+          message: `Select a valid medicine for entry ${index + 1}`,
+        });
+      }
+
+      if (!dose || !frequency || !duration) {
+        return res.status(400).json({
+          success: false,
+          message: `Dose, frequency and duration are required for entry ${index + 1}`,
+        });
+      }
+
+      if (!ALLOWED_FREQUENCIES.includes(frequency)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid frequency for entry ${index + 1}`,
+        });
+      }
+
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Quantity must be a positive whole number for entry ${index + 1}`,
+        });
+      }
+
+      normalizedMedicines.push({
+        medicineId,
+        dose,
+        frequency,
+        duration,
+        quantity,
+        instructions,
+      });
+    }
+
+    const medicineIds = [
+      ...new Set(normalizedMedicines.map((item) => item.medicineId)),
+    ];
+
+    const medicineRecords = await Medicine.find({
+      _id: {
+        $in: medicineIds.map((id) => new Types.ObjectId(id)),
+      },
       pharmacy: pharmacyId,
       isDeleted: { $ne: true },
-    });
+    }).select("_id name");
 
-    if (!medicine) {
+    if (medicineRecords.length !== medicineIds.length) {
       return res.status(404).json({
         success: false,
-        message: "Medicine not found in your pharmacy",
+        message: "One or more selected medicines were not found in your pharmacy",
       });
     }
+
+    const medicineMap = new Map(
+      medicineRecords.map((medicine) => [
+        medicine._id.toString(),
+        medicine,
+      ])
+    );
+
+    const medicines = normalizedMedicines.map((item) => {
+      const medicine = medicineMap.get(item.medicineId)!;
+
+      return {
+        medicine: medicine._id,
+        medicineName: medicine.name,
+        dose: item.dose,
+        frequency: item.frequency,
+        duration: item.duration,
+        quantity: item.quantity,
+        instructions: item.instructions,
+      };
+    });
+
+    const firstMedicine = medicines[0];
 
     const prescription = await Prescription.create({
       reference: generateReference(),
       patient,
-      medicine: medicine._id,
-      medicineName: medicine.name,
+
+      // Keep legacy fields synchronized with the first medicine.
+      medicine: firstMedicine.medicine,
+      medicineName: firstMedicine.medicineName,
+
+      medicines,
       notes,
       status: "Pending",
       pharmacy: pharmacyId,
@@ -259,11 +389,7 @@ export const verifyPrescription = async (
         new: true,
         runValidators: true,
       }
-    ).populate({
-      path: "medicine",
-      select: "name batch",
-      match: { pharmacy: pharmacyId },
-    });
+    ).populate(prescriptionPopulate(pharmacyId));
 
     if (!prescription) {
       const existing = await Prescription.exists({
