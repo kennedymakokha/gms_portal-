@@ -164,6 +164,20 @@ export const createPharmacy = async (
   const session = await mongoose.startSession();
 
   try {
+    // Support both JSON requests and multipart logo uploads.
+    let body: any = req.body;
+
+    if (typeof req.body.payload === "string") {
+      try {
+        body = JSON.parse(req.body.payload);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid pharmacy settings payload",
+        });
+      }
+    }
+
     const {
       name,
       phone_number,
@@ -174,7 +188,8 @@ export const createPharmacy = async (
       logo,
       website,
       branding,
-    } = req.body;
+    } = body;
+
 
     if (!name?.trim()) {
       return res.status(400).json({
@@ -312,6 +327,20 @@ export const registerPharmacy = async (
   const session = await mongoose.startSession();
 
   try {
+    // Multipart registration sends the pharmacy data as JSON in `payload`.
+    let body: any = req.body;
+
+    if (typeof body.payload === "string") {
+      try {
+        body = JSON.parse(body.payload);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid pharmacy registration payload",
+        });
+      }
+    }
+
     // Verify platform administrator
     if (req.user?.role !== UserRole.platform_admin) {
       return res.status(403).json({
@@ -331,41 +360,50 @@ export const registerPharmacy = async (
     // PHARMACY DETAILS
     // --------------------------------------------------
 
-    const name = String(req.body.name || "").trim();
+    const name = String(body.name || "").trim();
 
     const phoneNumber = String(
-      req.body.phone_number || ""
+      body.phone_number || ""
     ).trim();
 
     const email = String(
-      req.body.email || ""
+      body.email || ""
     ).trim().toLowerCase();
 
     const address = String(
-      req.body.address || ""
+      body.address || ""
     ).trim();
 
     const registrationNumber = String(
-      req.body.registration_number || ""
+      body.registration_number || ""
     ).trim();
 
     const kraPin = String(
-      req.body.kra_pin || ""
+      body.kra_pin || ""
     ).trim().toUpperCase();
 
-    const logo = String(
-      req.body.logo || ""
-    ).trim();
+    const forwardedProtocol = String(
+      req.headers["x-forwarded-proto"] || req.protocol
+    ).split(",")[0].trim();
+
+    const publicApiUrl = String(
+      process.env.PUBLIC_API_URL ||
+      `${forwardedProtocol}://${req.get("host")}`
+    ).replace(/\/+$/, "");
+
+    const logo = req.file
+      ? `${publicApiUrl}/uploads/pharmacies/${req.file.filename}`
+      : String(body.logo || "").trim();
 
     const website = String(
-      req.body.website || ""
+      body.website || ""
     ).trim();
 
     // --------------------------------------------------
     // FIRST PHARMACY ADMINISTRATOR
     // --------------------------------------------------
 
-    const adminDetails = req.body.admin || {};
+    const adminDetails = body.admin || {};
 
     const adminName = String(
       adminDetails.name || ""
@@ -460,15 +498,15 @@ export const registerPharmacy = async (
     // --------------------------------------------------
 
     const currency = String(
-      req.body.currency || "KES"
+      body.currency || "KES"
     ).trim().toUpperCase();
 
     const timezone = String(
-      req.body.timezone || "Africa/Nairobi"
+      body.timezone || "Africa/Nairobi"
     ).trim();
 
-    const brandingInput = req.body.branding || {};
-    const settingsInput = req.body.settings || {};
+    const brandingInput = body.branding || {};
+    const settingsInput = body.settings || {};
 
     const primaryColor = String(
       brandingInput.primaryColor || "#16833a"
@@ -901,7 +939,18 @@ export const updateMyPharmacy = async (
       updateData.kra_pin = String(kra_pin).trim();
     }
 
-    if (logo !== undefined) {
+    if (req.file) {
+      const forwardedProtocol = String(
+        req.headers["x-forwarded-proto"] || req.protocol
+      ).split(",")[0].trim();
+
+      const publicApiUrl = String(
+        process.env.PUBLIC_API_URL ||
+        `${forwardedProtocol}://${req.get("host")}`
+      ).replace(/\/+$/, "");
+
+      updateData.logo = `${publicApiUrl}/uploads/pharmacies/${req.file.filename}`;
+    } else if (logo !== undefined) {
       updateData.logo = String(logo).trim();
     }
 

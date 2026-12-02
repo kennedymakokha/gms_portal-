@@ -20,6 +20,7 @@ import {
 } from "../middleware/auth";
 
 import { UserRole } from "../models/userModel";
+import { uploadPharmacyLogo } from "../middleware/pharmacyUpload";
 
 const router = Router();
 
@@ -37,6 +38,7 @@ router.put(
   "/my-pharmacy",
   authenticate,
   authorize([UserRole.admin]),
+  uploadPharmacyLogo,
   updateMyPharmacy
 );
 
@@ -49,6 +51,7 @@ router.post(
   "/register",
   authenticate,
   requirePlatformAdmin,
+  uploadPharmacyLogo,
   registerPharmacy
 );
 
